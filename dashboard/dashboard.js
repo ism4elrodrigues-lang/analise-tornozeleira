@@ -141,18 +141,31 @@ fileInput.addEventListener("change", async () => {
       throw new Error("Formato não reconhecido. Use um arquivo .csv, .xlsx ou .pdf.");
     }
 
-    const newCase = {
-      id: `case-${caseSeq++}`,
-      fileName: file.name,
-      color: CASE_COLORS[colorSeq++ % CASE_COLORS.length],
-      records: result.records,
-      caseMeta,
-      visible: true,
-    };
-    cases.push(newCase);
-    activeCaseId = newCase.id;
+    // Um arquivo pode trazer vários monitorados (ex.: relatório SAC24 de
+    // consulta por área): cada um vira um caso, com sua cor.
+    const parts =
+      result.cases && result.cases.length > 0
+        ? result.cases
+        : [{ records: result.records, meta: caseMeta }];
+    let firstNewId = null;
+    let totalEvents = 0;
+    for (const part of parts) {
+      const newCase = {
+        id: `case-${caseSeq++}`,
+        fileName: file.name,
+        color: CASE_COLORS[colorSeq++ % CASE_COLORS.length],
+        records: part.records,
+        caseMeta: part.meta || null,
+        visible: true,
+      };
+      cases.push(newCase);
+      firstNewId ||= newCase.id;
+      totalEvents += newCase.records.length;
+    }
+    activeCaseId = firstNewId;
 
-    fileStatus.textContent = `${file.name} — ${newCase.records.length} eventos carregados. (${cases.length} caso${
+    const monitoredTxt = parts.length > 1 ? ` de ${parts.length} monitorados` : "";
+    fileStatus.textContent = `${file.name} — ${totalEvents} eventos${monitoredTxt} carregados. (${cases.length} caso${
       cases.length > 1 ? "s" : ""
     } carregado${cases.length > 1 ? "s" : ""})`;
 
@@ -348,8 +361,10 @@ function renderCaseHeader() {
 
   const zone = meta.zone || {};
   caseZone.innerHTML = "";
-  if (zone.address) {
-    caseZone.appendChild(labelLine(zone.label || "Zona de exclusão", zone.address));
+  if (zone.address || (zone.label && zone.lat != null)) {
+    const where =
+      zone.address || `${zone.lat.toFixed(5)}, ${zone.lon.toFixed(5)} (coordenadas da consulta)`;
+    caseZone.appendChild(labelLine(zone.label || "Zona de exclusão", where));
     caseZone.appendChild(
       labelLine(
         zone.label ? "Raio" : "Raio de restrição",

@@ -81,9 +81,11 @@ function caseLines(caseMeta, meta) {
       `Monitorado: ${caseMeta.name || "-"}    CPF: ${caseMeta.cpf || "-"}    ID: ${caseMeta.monitoredId || "-"}`,
     ];
     if (caseMeta.legal?.processNumber) lines.push(`Processo judicial: ${caseMeta.legal.processNumber}`);
-    if (caseMeta.zone?.address) {
+    if (caseMeta.zone?.address || (caseMeta.zone?.label && caseMeta.zone?.lat != null)) {
+      const where =
+        caseMeta.zone.address || `${caseMeta.zone.lat.toFixed(5)}, ${caseMeta.zone.lon.toFixed(5)}`;
       lines.push(
-        `${caseMeta.zone.label || "Zona de exclusão"}: ${caseMeta.zone.address} (raio ${caseMeta.zone.radiusM ? caseMeta.zone.radiusM.toFixed(0) : "-"} m)`
+        `${caseMeta.zone.label || "Zona de exclusão"}: ${where} (raio ${caseMeta.zone.radiusM ? caseMeta.zone.radiusM.toFixed(0) : "-"} m)`
       );
     }
     return lines;

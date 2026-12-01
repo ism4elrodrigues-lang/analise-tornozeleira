@@ -59,6 +59,9 @@ export function parseSac24Pages(pages) {
   let columns = null;
   const rows = []; // { anchorY, page, values: {key: [{str,y}]}, lat:[], lon:[] }
   let lastRowPrevPage = null;
+  // Início de linha que ficou no pé da página sem a data (só nome e começo
+  // das coordenadas); a data e o resto vêm no topo da página seguinte.
+  let pendingTail = {};
 
   for (let p = 0; p < pages.length; p++) {
     const items = pages[p].filter((it) => it.str && it.str.trim() !== "");
@@ -95,7 +98,18 @@ export function parseSac24Pages(pages) {
     for (const key of ["lat", "lon"]) {
       const cells = buildCoordCells(others.filter((it) => columnOf(it.x, columns) === key));
       const leftovers = matchCellsToAnchors(cells, anchors, key);
+      const prevTail = pendingTail[key];
+      if (prevTail != null && anchors.length > 0) {
+        const a = anchors[0];
+        if (a[key] == null) a[key] = prevTail;
+        else if (DIGITS_RE.test(a[key])) a[key] = prevTail + a[key];
+      }
+      delete pendingTail[key];
       for (const cell of leftovers) {
+        if (anchors.length > 0 && cell.y < anchors[anchors.length - 1].y) {
+          pendingTail[key] = cell.value;
+          continue;
+        }
         if (anchors.length === 0 || cell.y > anchors[0].y) {
           spillCutY = Math.min(spillCutY, cell.bottomY);
           if (lastRowPrevPage && lastRowPrevPage[key] == null) lastRowPrevPage[key] = cell.value;
@@ -108,7 +122,7 @@ export function parseSac24Pages(pages) {
     // última linha da página anterior.
     for (const it of others) {
       const key = columnOf(it.x, columns);
-      if (!key || key === "lat" || key === "lon" || key === "name") continue;
+      if (!key || key === "lat" || key === "lon") continue;
       let target = nearestAnchor(anchors, it.y);
       const inSpill = lastRowPrevPage && it.y >= spillCutY - 1;
       if (inSpill || !target || Math.abs(target.y - it.y) > MAX_ROW_DY) {
@@ -116,6 +130,13 @@ export function parseSac24Pages(pages) {
         else continue;
       }
       (target.values[key] ||= []).push({ str: it.str.trim(), y: it.y });
+    }
+
+    // Em alguns relatórios a linha cortada pela quebra de página é impressa
+    // de novo no topo da página seguinte (mesma data/hora e monitorado), com
+    // a outra metade das células quebradas: junta as duas metades.
+    if (lastRowPrevPage && anchors.length > 0 && isSameRow(lastRowPrevPage, anchors[0])) {
+      mergeRepeatedRow(lastRowPrevPage, anchors.shift());
     }
 
     rows.push(...anchors);
@@ -141,7 +162,6 @@ export function parseSac24Pages(pages) {
     const alarms = joinCell(row.values.alarms, "");
     const events = joinCell(row.values.events, "");
     const monitoredId = joinCell(row.values.monitoredId, "");
-    const person = legend.find((l) => l.monitoredId && l.monitoredId === monitoredId) || legend[0] || {};
 
     records.push({
       id: nextId(),
@@ -151,8 +171,8 @@ export function parseSac24Pages(pages) {
       hasGeo,
       action: alarms ? `Alarme: ${describeAlarms(alarms)}` : "posição registrada",
       accountNumber: monitoredId || null,
-      cpf: person.cpf || null,
-      deviceModel: person.equipment || null,
+      cpf: null, // preenchidos abaixo, ao associar o Id. à pessoa da Legenda
+      deviceModel: null,
       os: null,
       osVersion: null,
       ip: null,
@@ -173,28 +193,63 @@ export function parseSac24Pages(pages) {
   if (columns && rows.length === 0) {
     warnings.push("Tabela de \"Posicionamentos\" encontrada, mas nenhuma linha de dados foi lida.");
   }
-  const ids = new Set(records.map((r) => r.accountNumber).filter(Boolean));
-  if (ids.size > 1 || legend.length > 1) {
+  // Um caso por monitorado (o relatório de consulta por área pode trazer
+  // vários). Cada Id. monitorado é associado à pessoa da Legenda pelo nome
+  // impresso nas linhas.
+  const byId = new Map();
+  rows.forEach((row, idx) => {
+    const id = records[idx].accountNumber || "?";
+    if (!byId.has(id)) byId.set(id, { records: [], names: new Map() });
+    const g = byId.get(id);
+    g.records.push(records[idx]);
+    const nm = normalizeName(joinCell(row.values.name, ""));
+    if (nm) g.names.set(nm, (g.names.get(nm) || 0) + 1);
+  });
+
+  const usedPeople = new Set();
+  const cases = [];
+  for (const [id, g] of byId) {
+    const bestName = [...g.names.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+    let person =
+      legend.find((l) => !usedPeople.has(l) && normalizeName(l.name) === bestName) ||
+      legend.find((l) => !usedPeople.has(l) && bestName && normalizeName(l.name).startsWith(bestName.slice(0, 12))) ||
+      (byId.size === 1 ? legend[0] : null) ||
+      {};
+    if (person.name) usedPeople.add(person);
+    for (const r of g.records) {
+      r.cpf = person.cpf || null;
+      r.deviceModel = person.equipment || null;
+    }
+    const caseRecords = sortRecordsByDate(g.records);
+    cases.push({
+      records: caseRecords,
+      meta: {
+        name: person.name || (id !== "?" ? `Monitorado ${id}` : null),
+        monitoredId: id !== "?" ? id : null,
+        sex: person.sex || null,
+        cpf: person.cpf || null,
+        sigep: person.sigep || null,
+        equipment: person.equipment || null,
+        periodRaw: params.periodRaw,
+        totalRecordsRaw: String(caseRecords.length),
+        zone,
+        legal: params.legal,
+      },
+    });
+  }
+
+  if (cases.length > 1) {
     warnings.push(
-      `O relatório traz ${Math.max(ids.size, legend.length)} monitorados; todos foram carregados no mesmo caso.`
+      `O relatório traz ${cases.length} monitorados; cada um foi carregado como um caso separado.`
     );
   }
 
-  const person = legend[0] || {};
-  const meta = {
-    name: person.name || null,
-    monitoredId: records.find((r) => r.accountNumber)?.accountNumber || null,
-    sex: person.sex || null,
-    cpf: person.cpf || null,
-    sigep: person.sigep || null,
-    equipment: person.equipment || null,
-    periodRaw: params.periodRaw,
-    totalRecordsRaw: String(records.length),
-    zone,
-    legal: params.legal,
-  };
+  const first = cases[0] || { records: [], meta: { zone, legal: params.legal, periodRaw: params.periodRaw } };
+  return { records: first.records, meta: first.meta, cases, warnings };
+}
 
-  return { records: sortRecordsByDate(records), meta, warnings };
+function normalizeName(s) {
+  return normalizeHeaderKey(s || "");
 }
 
 // --- Cabeçalhos ---
@@ -208,7 +263,7 @@ const POSITION_HEADERS = [
   ["lon", "longit"],
   ["address", "logradouro"],
   ["altitude", "altitu"],
-  ["alarms", "alarmes"],
+  ["alarms", "alarm"],
   ["events", "eventos"],
 ];
 
@@ -259,19 +314,52 @@ function topOfTableWithoutHeader(items) {
 // data do que vem depois e posiciona o resto no início da coluna seguinte.
 const MERGED_DATE_RE = /^(\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?)\s+(\S.*)$/;
 
+// Idem para latitude e longitude grudadas ("-25.4933 -54.5809").
+const MERGED_COORDS_RE = /^(-?\d+[.,]\d*)\s+(-?\d+[.,]?\d*)$/;
+
 function splitMergedItems(items, columns) {
   const latCol = columns.find((c) => c.key === "lat");
+  const lonCol = columns.find((c) => c.key === "lon");
   const out = [];
   for (const it of items) {
     const m = MERGED_DATE_RE.exec(it.str.trim());
+    const c = MERGED_COORDS_RE.exec(it.str.trim());
     if (m && columnOf(it.x, columns) === "date" && latCol) {
       out.push({ ...it, str: m[1] });
-      out.push({ ...it, str: m[2], x: latCol.from + 6 });
+      out.push(...splitMergedItems([{ ...it, str: m[2], x: latCol.from + 6 }], columns));
+    } else if (c && columnOf(it.x, columns) === "lat" && lonCol) {
+      out.push({ ...it, str: c[1] });
+      out.push({ ...it, str: c[2], x: lonCol.from + 5 });
     } else {
       out.push(it);
     }
   }
   return out;
+}
+
+function isSameRow(a, b) {
+  if (a.str !== b.str) return false;
+  const idA = joinCell(a.values.monitoredId, "");
+  const idB = joinCell(b.values.monitoredId, "");
+  return !idA || !idB || idA === idB;
+}
+
+function mergeRepeatedRow(target, dup) {
+  for (const key of ["lat", "lon"]) {
+    const a = target[key];
+    const b = dup[key];
+    if (a == null) target[key] = b;
+    else if (b != null && DIGITS_RE.test(b) && !a.startsWith(b)) target[key] = a + b;
+  }
+  for (const [key, parts] of Object.entries(dup.values)) {
+    if (key === "name") {
+      // nome quebrado: "MARCOS DANIEL DE MORAE" + "S"
+      const shift = Math.max(...(target.values.name || [{ y: 0 }]).map((p) => p.y));
+      (target.values.name ||= []).push(...parts.map((p) => ({ ...p, y: p.y - 1000 - shift })));
+    } else if (!target.values[key] || target.values[key].length === 0) {
+      target.values[key] = parts;
+    }
+  }
 }
 
 function columnOf(x, columns) {
