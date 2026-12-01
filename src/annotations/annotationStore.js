@@ -15,6 +15,9 @@ export function buildRecordKey(recordId) {
 export function buildViolationKey(caseId, startMs) {
   return `viol:${caseId}:${startMs}`;
 }
+export function buildGapKey(caseId, type, startMs) {
+  return `gap:${caseId}:${type}:${startMs}`;
+}
 export function buildConnectionKey(caseAId, caseBId, startMs) {
   const [a, b] = [caseAId, caseBId].sort();
   return `conn:${a}:${b}:${startMs}`;

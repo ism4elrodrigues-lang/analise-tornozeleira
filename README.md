@@ -200,6 +200,28 @@ animação — útil pra emendar uma foto do local, de um documento ou de uma
 câmera no meio do trajeto reproduzido. A duração de cada pausa (padrão 5s) é
 configurável no botão "⚙" ao lado de "Gerar vídeo do deslocamento".
 
+## Lacunas de sinal
+
+O painel **"Lacunas de sinal"** aponta, para o caso ativo, os trechos em que
+não se pode afirmar onde o monitorado estava:
+
+- **Sem registro**: dois registros consecutivos com intervalo maior que o
+  limite (padrão 5 min, ajustável na tela) — e pelo menos 3x o intervalo
+  típico do próprio arquivo, para não gerar alertas em logs naturalmente
+  esparsos. Mostra a última posição antes e a que distância o monitorado
+  "reapareceu".
+- **Posição repetida**: coordenadas exatamente iguais (5 casas decimais,
+  ~1 m) por mais que o limite (padrão 10 min). Um GPS fazendo leituras
+  novas oscila mesmo com a pessoa parada; coordenada idêntica minuto a
+  minuto indica que o equipamento repetiu a última posição. Pode ser perda
+  do sinal de GPS ou economia de bateria com o monitorado parado — o arquivo
+  não permite distinguir. Nos relatórios SAC24 analisados, esses trechos
+  coincidem com a marca `gps` na coluna Eventos (o painel informa em
+  quantos registros ela aparece, sem interpretar o código).
+
+As lacunas entram também no resumo do caso, na narrativa automática e no
+relatório exportado, e aceitam anotação ("+ nota").
+
 ## Possíveis conexões entre casos
 
 Com dois ou mais casos visíveis simultaneamente, a página procura pares de

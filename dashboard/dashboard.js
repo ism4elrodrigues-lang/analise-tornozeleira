@@ -7,6 +7,13 @@ import { TimelineView } from "../src/timeline/timelineView.js";
 import { PlaybackController } from "../src/playback/playbackController.js";
 import { detectSpeedAnomalies } from "../src/anomalies/anomalyDetector.js";
 import { detectZoneViolationEpisodes } from "../src/anomalies/zoneViolations.js";
+import {
+  detectSignalGaps,
+  describeSignalGap,
+  summarizeSignalGaps,
+  DEFAULT_GAP_MIN,
+  DEFAULT_FROZEN_MIN,
+} from "../src/anomalies/signalGaps.js";
 import { detectAllConnections } from "../src/anomalies/caseConnections.js";
 import { exportVideo, DEFAULT_PHOTO_HOLD_MS } from "../src/report/videoExporter.js";
 import { openVideoSettingsModal } from "../src/report/videoSettingsModal.js";
@@ -16,6 +23,7 @@ import { formatDateTime, toDatetimeLocalValue, parseDatetimeLocal } from "../src
 import {
   buildRecordKey,
   buildViolationKey,
+  buildGapKey,
   buildConnectionKey,
   buildPlaceKey,
   buildPoiKey,
@@ -76,6 +84,9 @@ const connectionsList = el("connections-list");
 const zoneViolationsBlock = el("zone-violations-block");
 const zoneViolationsList = el("zone-violations-list");
 const anomaliesList = el("anomalies-list");
+const signalGapsList = el("signal-gaps-list");
+const gapMinInput = el("gap-min-input");
+const frozenMinInput = el("frozen-min-input");
 const frequentPlacesList = el("frequent-places-list");
 const recordsCount = el("records-count");
 const recordsTbody = el("records-tbody");
@@ -102,6 +113,8 @@ let lastConnections = [];
 let hiddenPlaceKeys = new Set();
 let mapDisplayMode = "trail"; // "all" | "trail" (padrão: rastro dos últimos N pontos)
 let trailCount = 10;
+let gapMin = DEFAULT_GAP_MIN;
+let frozenMin = DEFAULT_FROZEN_MIN;
 let colorByMode = false;
 let photoHoldMs = DEFAULT_PHOTO_HOLD_MS;
 
@@ -216,6 +229,22 @@ mapModeTrailRadio.addEventListener("change", () => {
     render();
   }
 });
+function readMinutes(input, fallback) {
+  const n = parseInt(input.value, 10);
+  const v = Number.isFinite(n) && n >= 1 ? n : fallback;
+  input.value = String(v);
+  return v;
+}
+gapMinInput.addEventListener("change", () => {
+  gapMin = readMinutes(gapMinInput, DEFAULT_GAP_MIN);
+  render();
+});
+frozenMinInput.addEventListener("change", () => {
+  frozenMin = Math.max(2, readMinutes(frozenMinInput, DEFAULT_FROZEN_MIN));
+  frozenMinInput.value = String(frozenMin);
+  render();
+});
+
 trailCountInput.addEventListener("change", () => {
   const n = parseInt(trailCountInput.value, 10);
   trailCount = Number.isFinite(n) && n >= 2 ? n : 10;
@@ -416,7 +445,7 @@ function makeNoteButton(key, ctx, onSaved, iconOpts) {
 
 function targetTypeLabel(t) {
   return (
-    { record: "Evento", violation: "Violação de zona", connection: "Possível encontro", place: "Local frequente", poi: "Ponto de interesse" }[
+    { record: "Evento", violation: "Violação de zona", gap: "Lacuna de sinal", connection: "Possível encontro", place: "Local frequente", poi: "Ponto de interesse" }[
       t
     ] || t
   );
@@ -688,7 +717,7 @@ copyNarrativeBtn.addEventListener("click", async () => {
 function buildNarrativeForCase(active) {
   const connectionsForCase = lastConnections.filter((c) => c.caseAId === active.id || c.caseBId === active.id);
   const notesForCase = listAnnotationsForCase(active.id)
-    .filter((a) => (a.targetType === "record" || a.targetType === "violation") && a.text)
+    .filter((a) => (a.targetType === "record" || a.targetType === "violation" || a.targetType === "gap") && a.text)
     .map((a) => ({ time: a.time, text: a.text, targetLabel: a.targetLabel }));
   return buildNarrative(active, connectionsForCase, notesForCase);
 }
@@ -712,6 +741,7 @@ function render() {
     connectionsSection.hidden = true;
     zoneViolationsBlock.hidden = true;
     anomaliesList.innerHTML = "";
+    signalGapsList.innerHTML = "";
     frequentPlacesList.innerHTML = "";
     transportModeList.innerHTML = "";
     renderModeLegend();
@@ -730,6 +760,10 @@ function render() {
   for (const c of cases) {
     c.geoRecords = sortRecordsByDate((c.filteredRecords || []).filter((r) => r.hasGeo));
     c.speedAnomalies = detectSpeedAnomalies(c.geoRecords);
+    c.signalGaps = detectSignalGaps(sortRecordsByDate((c.filteredRecords || []).filter((r) => r.createdAt)), {
+      gapMin,
+      frozenMin,
+    });
     c.hasZone = !!(c.caseMeta && c.caseMeta.zone && c.caseMeta.zone.lat != null && c.caseMeta.zone.lon != null);
     c.zoneEpisodes = c.hasZone
       ? detectZoneViolationEpisodes(sortRecordsByDate((c.filteredRecords || []).filter((r) => r.createdAt)))
@@ -820,6 +854,7 @@ function render() {
   zoneViolationsBlock.hidden = !showZoneBlock;
   if (showZoneBlock) renderZoneViolations(active);
   renderSpeedAnomalies(active);
+  renderSignalGaps(active);
   renderFrequentPlacesList(active);
   renderTransportModeList(active);
   renderModeLegend();
@@ -885,6 +920,7 @@ function renderStats(active) {
     `${records.length} eventos`,
     `${active.geoRecords.length} com geolocalização`,
     active.hasZone ? `${active.zoneEpisodes.length} violações de zona` : `${active.speedAnomalies.length} anomalias de velocidade`,
+    gapsChip(active),
     first && last ? `${formatDateTime(first)} — ${formatDateTime(last)}` : "",
     cases.length > 1 ? `${cases.length} casos carregados` : "",
   ].filter(Boolean);
@@ -895,6 +931,15 @@ function renderStats(active) {
     span.textContent = c;
     statsBox.appendChild(span);
   }
+}
+
+function gapsChip(active) {
+  const s = summarizeSignalGaps(active.signalGaps || []);
+  const n = s.noRecordCount + s.frozenCount;
+  if (n === 0) return "0 lacunas de sinal";
+  const totalMin = Math.round(s.noRecordMin + s.frozenMin);
+  const dur = totalMin < 60 ? `${totalMin} min` : `${Math.floor(totalMin / 60)} h ${totalMin % 60} min`;
+  return `${n} lacuna${n > 1 ? "s" : ""} de sinal (${dur})`;
 }
 
 function renderZoneViolations(active) {
@@ -945,6 +990,33 @@ function renderSpeedAnomalies(active) {
     span.addEventListener("click", () => onRecordSelect(active.id, a.to));
     li.appendChild(span);
     anomaliesList.appendChild(li);
+  }
+}
+
+function renderSignalGaps(active) {
+  signalGapsList.innerHTML = "";
+  const gaps = active?.signalGaps || [];
+  if (gaps.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "Nenhuma lacuna de sinal no intervalo selecionado com os limites atuais.";
+    signalGapsList.appendChild(li);
+    return;
+  }
+  for (const g of gaps) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.className = "anomaly-text";
+    span.textContent = describeSignalGap(g, formatDateTime);
+    span.addEventListener("click", () => onRecordSelect(active.id, g.before));
+    const label = g.type === "noRecord" ? "Sem registro" : "Posição repetida";
+    const noteBtn = makeNoteButton(
+      buildGapKey(active.id, g.type, g.start.getTime()),
+      { caseId: active.id, targetType: "gap", targetLabel: `${label} ${formatDateTime(g.start)}`, time: g.start },
+      () => render()
+    );
+    li.append(span, noteBtn);
+    signalGapsList.appendChild(li);
   }
 }
 
@@ -1136,6 +1208,7 @@ exportPdfBtn.addEventListener("click", async () => {
       mapView,
       geoRecords: active.geoRecords,
       anomalies: active.speedAnomalies,
+      signalGaps: active.signalGaps,
       zoneEpisodes: active.zoneEpisodes,
       caseMeta: active.caseMeta,
       meta: buildMeta(active),
@@ -1159,6 +1232,7 @@ exportImageBtn.addEventListener("click", async () => {
       mapView,
       geoRecords: active.geoRecords,
       anomalies: active.speedAnomalies,
+      signalGaps: active.signalGaps,
       zoneEpisodes: active.zoneEpisodes,
       caseMeta: active.caseMeta,
       meta: buildMeta(active),

@@ -1,6 +1,7 @@
 // Depende do global `window.jspdf.jsPDF`, carregado via lib/jspdf/jspdf.umd.min.js.
 import { drawTileMosaic, makeProjector } from "../map/tileSnapshot.js";
 import { formatDateTime } from "../util/format.js";
+import { describeSignalGap } from "../anomalies/signalGaps.js";
 
 async function captureMapImage(mapView, geoRecords, anomalies, zone) {
   const leafletMap = mapView.getLeafletMap();
@@ -141,7 +142,7 @@ function imageDimensions(dataUrl) {
   });
 }
 
-export async function exportReportPdf({ mapView, geoRecords, anomalies, zoneEpisodes, caseMeta, meta, narrativeText, annotations }) {
+export async function exportReportPdf({ mapView, geoRecords, anomalies, signalGaps, zoneEpisodes, caseMeta, meta, narrativeText, annotations }) {
   if (typeof window.jspdf === "undefined") {
     throw new Error("Biblioteca jsPDF não carregada.");
   }
@@ -203,6 +204,12 @@ export async function exportReportPdf({ mapView, geoRecords, anomalies, zoneEpis
     );
   }
   addSection("Anomalias de deslocamento (velocidade implausível)", anomalies.map(anomalyLine));
+  addSection(
+    "Lacunas de sinal (sem registro / posição repetida)",
+    (signalGaps || []).length > 0
+      ? signalGaps.flatMap((g) => doc.splitTextToSize(`• ${describeSignalGap(g, formatDateTime)}`, pageWidth - margin * 2))
+      : ["Nenhuma lacuna de sinal no período analisado."]
+  );
 
   if (narrativeText) {
     addSection("Narrativa automática", doc.splitTextToSize(narrativeText, pageWidth - margin * 2));
