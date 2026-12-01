@@ -53,8 +53,9 @@ funciona, por causa dos módulos JS).
    mapa, **"Exibição no mapa"** alterna entre "Ver tudo" (todos os pontos do
    período filtrado, útil pra visão geral) e "Rastro" (só os últimos N
    pontos — 10 por padrão, ajustável — pra não poluir quando há muitos
-   pontos próximos); durante a reprodução, o modo Rastro acompanha a
-   posição atual como um rastro que vai se movendo.
+   pontos próximos). O modo **Rastro é o padrão** ao abrir a página;
+   durante a reprodução, ele acompanha a posição atual como um rastro que
+   vai se movendo.
 7. Com 2+ casos visíveis, o painel **"Possíveis encontros entre casos"**
    sinaliza quando pontos de dois casos estiveram próximos no tempo e no
    espaço (até 200m e 10min de diferença, por padrão) — um indício de
@@ -198,6 +199,28 @@ mostrando essa foto em tela cheia por alguns segundos antes de continuar a
 animação — útil pra emendar uma foto do local, de um documento ou de uma
 câmera no meio do trajeto reproduzido. A duração de cada pausa (padrão 5s) é
 configurável no botão "⚙" ao lado de "Gerar vídeo do deslocamento".
+
+## Lacunas de sinal
+
+O painel **"Lacunas de sinal"** aponta, para o caso ativo, os trechos em que
+não se pode afirmar onde o monitorado estava:
+
+- **Sem registro**: dois registros consecutivos com intervalo maior que o
+  limite (padrão 5 min, ajustável na tela) — e pelo menos 3x o intervalo
+  típico do próprio arquivo, para não gerar alertas em logs naturalmente
+  esparsos. Mostra a última posição antes e a que distância o monitorado
+  "reapareceu".
+- **Posição repetida**: coordenadas exatamente iguais (5 casas decimais,
+  ~1 m) por mais que o limite (padrão 10 min). Um GPS fazendo leituras
+  novas oscila mesmo com a pessoa parada; coordenada idêntica minuto a
+  minuto indica que o equipamento repetiu a última posição. Pode ser perda
+  do sinal de GPS ou economia de bateria com o monitorado parado — o arquivo
+  não permite distinguir. Nos relatórios SAC24 analisados, esses trechos
+  coincidem com a marca `gps` na coluna Eventos (o painel informa em
+  quantos registros ela aparece, sem interpretar o código).
+
+As lacunas entram também no resumo do caso, na narrativa automática e no
+relatório exportado, e aceitam anotação ("+ nota").
 
 ## Possíveis conexões entre casos
 

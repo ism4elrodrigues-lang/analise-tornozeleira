@@ -66,9 +66,9 @@
 
   <section class="map-display-bar">
     <span class="map-display-label">Exibição no mapa:</span>
-    <label><input type="radio" name="map-display-mode" id="map-mode-all" value="all" checked /> Ver tudo</label>
+    <label><input type="radio" name="map-display-mode" id="map-mode-all" value="all" /> Ver tudo</label>
     <label>
-      <input type="radio" name="map-display-mode" id="map-mode-trail" value="trail" /> Rastro (últimos
+      <input type="radio" name="map-display-mode" id="map-mode-trail" value="trail" checked /> Rastro (últimos
       <input type="number" id="trail-count-input" value="10" min="2" max="500" step="1" /> pontos)
     </label>
     <label class="mode-color-toggle">
@@ -144,6 +144,18 @@
         <h2>Anomalias de deslocamento</h2>
         <p class="hint">Trechos do caso ativo com velocidade implausível entre dois pontos consecutivos (possível burla/falha do dispositivo).</p>
         <ul id="anomalies-list" class="anomalies-list"></ul>
+      </div>
+      <div id="signal-gaps-block">
+        <h2>Lacunas de sinal</h2>
+        <p class="hint">
+          Trechos do caso ativo em que não se pode afirmar onde o monitorado estava:
+          <strong>sem registro</strong> (o equipamento ficou mais de
+          <input type="number" id="gap-min-input" class="inline-number" value="5" min="1" max="1440" step="1" /> min sem enviar posição) e
+          <strong>posição repetida</strong> (coordenada idêntica, sem leitura nova, por
+          <input type="number" id="frozen-min-input" class="inline-number" value="10" min="2" max="1440" step="1" /> min ou mais).
+          Posição repetida pode ser perda do sinal de GPS ou o equipamento poupando bateria com o monitorado parado — o arquivo não permite distinguir.
+        </p>
+        <ul id="signal-gaps-list" class="anomalies-list"></ul>
       </div>
       <div id="frequent-places-block">
         <h2>Locais frequentes (padrão de vida)</h2>

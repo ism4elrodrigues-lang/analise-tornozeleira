@@ -764,3 +764,11 @@ tbody tr.anomaly-row {
   touch-action: none;
   cursor: crosshair;
 }
+
+/* Campos numéricos embutidos no texto de ajuda (ex.: limites das lacunas de sinal). */
+.inline-number {
+  width: 3.6em;
+  padding: 1px 4px;
+  font: inherit;
+  text-align: right;
+}

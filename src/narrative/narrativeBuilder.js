@@ -5,6 +5,7 @@
 // rascunho a revisar.
 import { formatDateTime } from "../util/format.js";
 import { summarizeTransportSegments } from "../patterns/transportMode.js";
+import { describeSignalGap } from "../anomalies/signalGaps.js";
 
 /**
  * @param {object} caseObj caso ativo (com filteredRecords/zoneEpisodes/speedAnomalies já calculados)
@@ -52,6 +53,10 @@ export function buildNarrative(caseObj, connectionsForCase = [], notesForCase = 
         a.to.createdAt
       )} (${a.distanceKm.toFixed(1)} km em ${a.hours.toFixed(2)} h, ${a.speedKmh.toFixed(0)} km/h).`,
     });
+  }
+
+  for (const g of caseObj.signalGaps || []) {
+    events.push({ time: g.start, text: `Lacuna de sinal — ${describeSignalGap(g, formatDateTime)}` });
   }
 
   for (const conn of connectionsForCase) {
