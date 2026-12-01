@@ -53,8 +53,9 @@ funciona, por causa dos módulos JS).
    mapa, **"Exibição no mapa"** alterna entre "Ver tudo" (todos os pontos do
    período filtrado, útil pra visão geral) e "Rastro" (só os últimos N
    pontos — 10 por padrão, ajustável — pra não poluir quando há muitos
-   pontos próximos); durante a reprodução, o modo Rastro acompanha a
-   posição atual como um rastro que vai se movendo.
+   pontos próximos). O modo **Rastro é o padrão** ao abrir a página;
+   durante a reprodução, ele acompanha a posição atual como um rastro que
+   vai se movendo.
 7. Com 2+ casos visíveis, o painel **"Possíveis encontros entre casos"**
    sinaliza quando pontos de dois casos estiveram próximos no tempo e no
    espaço (até 200m e 10min de diferença, por padrão) — um indício de
